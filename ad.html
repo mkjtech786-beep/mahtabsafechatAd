@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>MAHTAB ADMIN - LAST SEEN</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
+
+<style>
+:root{--bg:#050509;--sidebar:#0a0a10;--primary:#00f2fe;--text:#fff}
+body{margin:0;font-family:Poppins;background:var(--bg);color:var(--text);display:flex;height:100vh;overflow:hidden}
+.sidebar{width:300px;background:var(--sidebar);border-right:1px solid #222;display:flex;flex-direction:column}
+.sidebar-header{padding:20px;font-weight:600;color:var(--primary);border-bottom:1px solid #222}
+.user-item{padding:12px;cursor:pointer;border-bottom:1px solid #111;display:flex;gap:10px}
+.user-item.active{background:#161625;border-left:4px solid var(--primary)}
+.dot{width:10px;height:10px;border-radius:50%;background:#444;margin-top:6px}
+.dot.online{background:#2ecc71}
+.user-info{flex:1}
+.user-name{font-size:14px;font-weight:600}
+.user-status-text{font-size:11px;color:#888}
+.user-status-text.online{color:#2ecc71}
+
+.main-chat{flex:1;display:flex;flex-direction:column}
+.chat-header{padding:15px;background:#0a0a10;border-bottom:1px solid #222}
+.msgs{flex:1;padding:20px;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:70%;padding:10px;border-radius:15px;font-size:14px}
+.msg.admin{align-self:flex-end;background:var(--primary);color:#000}
+.msg.user{align-self:flex-start;background:#222}
+.msg img{max-width:100%;border-radius:10px;margin-top:5px}
+.msg audio{max-width:250px;margin-top:5px}
+.msg-time{font-size:10px;opacity:.6;text-align:right;margin-top:4px}
+
+.input-area{padding:15px;background:#0a0a10;display:none;gap:10px;border-top:1px solid #222}
+input[type=text]{flex:1;background:#1c1c24;border:none;padding:12px;border-radius:10px;color:#fff}
+.btn{border:none;border-radius:8px;padding:10px 14px;cursor:pointer;font-weight:600}
+.btn-icon{background:#1c1c24;color:#fff}
+.btn-send{background:var(--primary);color:#000}
+.btn-mic{background:#1c1c24;color:var(--primary);font-size:18px}
+.btn-mic.active{background:#ff4757;color:#fff}
+</style>
+</head>
+
+<body>
+
+<div class="sidebar">
+  <div class="sidebar-header">MAHTAB ADMIN</div>
+  <div id="userList" style="flex:1;overflow-y:auto"></div>
+</div>
+
+<div class="main-chat">
+  <div class="chat-header" id="chatHeader">Select user</div>
+  <div class="msgs" id="msgs"></div>
+
+  <div class="input-area" id="inputArea">
+    <button class="btn btn-icon" id="imgBtn">📷</button>
+    <input type="file" id="adminFile" accept="image/*" hidden>
+    <input type="text" id="adminInput" placeholder="Write a reply...">
+    <button class="btn btn-mic" id="adminMic">🎤</button>
+    <button class="btn btn-send" id="sendBtn">SEND</button>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js";
+import { getDatabase, ref, onValue, push, update, serverTimestamp, onDisconnect } 
+from "https://www.gstatic.com/firebasejs/9.23.0/firebase-database.js";
+import { getStorage, ref as sRef, uploadBytes, getDownloadURL } 
+from "https://www.gstatic.com/firebasejs/9.23.0/firebase-storage.js";
+
+/* 🔴 YOUR FIREBASE CONFIG */
+const firebaseConfig = {
+ apiKey: "AIzaSyAqfguS1ucAtklcl06eB1JIWQr46XMpe7g",
+ authDomain: "safe-chat-c0b9c.firebaseapp.com",
+ databaseURL: "https://safe-chat-c0b9c-default-rtdb.asia-southeast1.firebasedatabase.app",
+ projectId: "safe-chat-c0b9c",
+ storageBucket: "safe-chat-c0b9c.appspot.com",
+ messagingSenderId: "119640275300",
+ appId: "1:119640275300:web:20ae984f4af1ffe6a62271"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+const storage = getStorage(app);
+
+let currentUserId = null;
+
+/* -------- TIME FORMAT -------- */
+function formatTime(ts){
+ if(!ts) return "";
+ const d = new Date(ts);
+ let h = d.getHours();
+ const m = d.getMinutes().toString().padStart(2,'0');
+ const ap = h>=12?'PM':'AM';
+ h = h%12||12;
+ return `${h}:${m} ${ap}`;
+}
+
+/* -------- ADMIN STATUS -------- */
+const adminStatusRef = ref(db,'status/admin');
+update(adminStatusRef,{state:'online',last_seen:serverTimestamp()});
+onDisconnect(adminStatusRef).set({state:'offline',last_seen:serverTimestamp()});
+
+/* -------- USER LIST + LAST SEEN -------- */
+onValue(ref(db,'status'), statusSnap=>{
+ const statuses = statusSnap.val()||{};
+ onValue(ref(db,'chats'), chatSnap=>{
+  const list = document.getElementById('userList');
+  list.innerHTML='';
+  chatSnap.forEach(u=>{
+   if(u.key==='admin') return;
+   const st = statuses[u.key]||{};
+   const online = st.state==='online';
+   const last = st.last_seen ? `last seen ${formatTime(st.last_seen)}` : 'offline';
+   const div = document.createElement('div');
+   div.className = 'user-item'+(currentUserId===u.key?' active':'');
+   div.innerHTML = `
+    <div class="dot ${online?'online':''}"></div>
+    <div class="user-info">
+     <div class="user-name">${u.key}</div>
+     <div class="user-status-text ${online?'online':''}">
+      ${online?'Online':last}
+     </div>
+    </div>`;
+   div.onclick=()=>openChat(u.key);
+   list.appendChild(div);
+  });
+ });
+});
+
+/* -------- OPEN CHAT -------- */
+function openChat(id){
+ currentUserId=id;
+ document.getElementById('chatHeader').innerText='Chat with '+id;
+ document.getElementById('inputArea').style.display='flex';
+ onValue(ref(db,`chats/${id}/messages`), snap=>{
+  const box=document.getElementById('msgs');
+  box.innerHTML='';
+  snap.forEach(c=>{
+   const m=c.val();
+   const d=document.createElement('div');
+   d.className='msg '+m.from;
+   if(m.text) d.innerHTML+=m.text;
+   if(m.image) d.innerHTML+=`<img src="${m.image}">`;
+   if(m.voice) d.innerHTML+=`<audio controls src="${m.voice}"></audio>`;
+   d.innerHTML+=`<div class="msg-time">${formatTime(m.time)}</div>`;
+   box.appendChild(d);
+  });
+  box.scrollTop=box.scrollHeight;
+ });
+}
+
+/* -------- BUTTON EVENTS (NO INLINE) -------- */
+document.getElementById('sendBtn').addEventListener('click', sendText);
+document.getElementById('imgBtn').addEventListener('click', ()=>adminFile.click());
+adminFile.addEventListener('change', sendImage);
+adminInput.addEventListener('keydown',e=>{if(e.key==='Enter')sendText();});
+
+/* -------- SEND TEXT -------- */
+function sendText(){
+ if(!adminInput.value.trim()||!currentUserId) return;
+ push(ref(db,`chats/${currentUserId}/messages`),{
+  from:'admin',text:adminInput.value,time:Date.now()
+ });
+ adminInput.value='';
+}
+
+/* -------- SEND IMAGE -------- */
+async function sendImage(e){
+ const f=e.target.files[0];
+ if(!f||!currentUserId) return;
+ const p=`admin_media/${Date.now()}_${f.name}`;
+ const s=await uploadBytes(sRef(storage,p),f);
+ const url=await getDownloadURL(s.ref);
+ push(ref(db,`chats/${currentUserId}/messages`),{
+  from:'admin',image:url,time:Date.now()
+ });
+}
+
+/* -------- SEND VOICE -------- */
+let rec,chunks=[];
+adminMic.addEventListener('click', async ()=>{
+ if(adminMic.classList.contains('active')){
+  rec.stop(); return;
+ }
+ const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+ rec=new MediaRecorder(stream);
+ chunks=[];
+ adminMic.classList.add('active');
+ rec.ondataavailable=e=>chunks.push(e.data);
+ rec.onstop=async()=>{
+  const blob=new Blob(chunks,{type:'audio/webm'});
+  const p=`admin_voice/${Date.now()}.webm`;
+  const s=await uploadBytes(sRef(storage,p),blob);
+  const url=await getDownloadURL(s.ref);
+  push(ref(db,`chats/${currentUserId}/messages`),{
+   from:'admin',voice:url,time:Date.now()
+  });
+  adminMic.classList.remove('active');
+  stream.getTracks().forEach(t=>t.stop());
+ };
+ rec.start();
+});
+</script>
+
+</body>
+</html>
